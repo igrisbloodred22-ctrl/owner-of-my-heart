@@ -6,7 +6,7 @@ Mobile-first browser-based GATE practice simulator. This package is a deployable
 - GATE CSE, ECE, EE, ME and custom exam selection.
 - PDF and image upload (local browser only; 20 MB per file).
 - In-browser PDF text extraction and OCR for images/scanned PDF pages (English, using PDF.js and Tesseract.js CDN libraries).
-- Heuristic question/option detection, followed by manual review and correction. OCR can misread formulas, symbols, diagrams, tables and option boundaries.
+- GATE-focused question/option detection for GATE-style Q.1 labels and (A)–(E) options, followed by manual review and correction. OCR can misread formulas, symbols, diagrams, tables and option boundaries. The parser is not yet generalized for other government examinations.
 - MCQ, MSQ and NAT question editor; 1-/2-mark settings and configurable MCQ negative marks.
 - Timed exam, navigation palette, review flags, answer tracking, manual and time-expiry submission.
 - Answer sheet and paper/year-specific ChatGPT evaluation prompt.
