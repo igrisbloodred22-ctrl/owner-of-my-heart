@@ -1,0 +1,10 @@
+{
+  "name": "Owner of My Heart — GATE Simulator",
+  "short_name": "OOH GATE",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f5fa",
+  "theme_color": "#101a33",
+  "description": "A mobile-first GATE exam practice simulator",
+  "icons": []
+}
