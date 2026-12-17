@@ -75,7 +75,7 @@ async function extractUploadedFiles(){
       await page.render({canvasContext:ctx,viewport}).promise;
       const worker=await Tesseract.createWorker('eng');const result=await worker.recognize(canvas);pageText=result.data.text;await worker.terminate();canvas.width=canvas.height=1;
      }
-     combined+='\n'+pageText+'\n';
+     combined+=`\n\n[PAGE ${n}]\n`+pageText+'\n';
     }
    }else if(window.Tesseract){
     status.textContent=`Scanning image ${file.name}…`;const worker=await Tesseract.createWorker('eng');const result=await worker.recognize(file);combined+='\n'+result.data.text+'\n';await worker.terminate();
@@ -83,27 +83,38 @@ async function extractUploadedFiles(){
   }
   const found=parseQuestions(combined);
   if(!found.length){status.textContent='Text was extracted, but question boundaries were unclear. You can copy the extracted text from the prompt below and add questions manually.'; $('qtext').value=combined.slice(0,12000);$('qtext').focus();return;}
-  questions.push(...found);persistQuestions();renderList();status.textContent=`Found ${found.length} possible question(s). Please inspect and correct every one, especially options, diagrams, type and marks.`;
+  questions.push(...found);persistQuestions();renderList();status.textContent=`GATE extraction: ${found.length} possible question(s) detected. Check numbering gaps and review options, diagrams, types and marks.`;
   $('questionList').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(err){status.textContent=`Extraction error: ${err.message}`;}
  finally{btn.disabled=false;}
 }
 function parseQuestions(raw){
- const normalized=raw.replace(/\r/g,'\n').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
- const lines=normalized.split('\n').map(x=>x.trim()).filter(Boolean);const starts=[];
- for(let i=0;i<lines.length;i++)if(/^(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.) :]\s*\S/i.test(lines[i]))starts.push(i);
- const out=[];
- for(let j=0;j<starts.length;j++){
-  const chunk=lines.slice(starts[j],starts[j+1]??lines.length).join('\n').trim();
-  if(chunk.length<12)continue;
-  const cleaned=chunk.replace(/^(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.) :]\s*/i,'');
-  const optionMatches=[...cleaned.matchAll(/(?:^|\n|\s)([A-D])\s*[).:]\s*/g)];
-  let text=cleaned,options=[];
-  if(optionMatches.length>=2){const first=optionMatches[0].index+(optionMatches[0][0].startsWith('\n')?1:optionMatches[0][0].startsWith(' ')?1:0);text=cleaned.slice(0,first).trim();for(let k=0;k<optionMatches.length;k++){const start=optionMatches[k].index+optionMatches[k][0].length;const end=k+1<optionMatches.length?optionMatches[k+1].index:cleaned.length;const val=cleaned.slice(start,end).trim();if(val)options.push(`${String.fromCharCode(65+k)}. ${val}`);}}
-  if(text.length<8)text=cleaned;
-  out.push({type:options.length>=2?'MCQ':'NAT',text,marks:1,negative:options.length>=2?0.33:0,options});
+ // GATE-specific parser for labels such as Q.1, Q.2; ignore range headings Q.1–Q.5.
+ const source=String(raw||'').replace(/\r/g,'\n').replace(/[\u00a0\t]+/g,' ');
+ const marker=/\bQ\s*\.\s*(\d{1,3})\b/gi, starts=[];let m;
+ while((m=marker.exec(source))!==null){
+  const tail=source.slice(marker.lastIndex,marker.lastIndex+35),head=source.slice(Math.max(0,m.index-35),m.index);
+  if(/^\s*[–—-]\s*Q\s*\.?\s*\d/i.test(tail)||/Q\s*\.?\s*\d+\s*[–—-]\s*$/i.test(head))continue;
+  const n=Number(m[1]);if(n<1||n>300)continue;
+  starts.push({index:m.index,end:marker.lastIndex,number:n});
  }
- return out.slice(0,200);
+ const unique=[];for(const item of starts){if(!unique.length||item.number!==unique[unique.length-1].number||item.index-unique[unique.length-1].index>30)unique.push(item);}
+ const out=[],seen=new Set();
+ for(let i=0;i<unique.length;i++){
+  const item=unique[i];if(seen.has(item.number))continue;seen.add(item.number);
+  const next=unique.slice(i+1).find(x=>x.number!==item.number);
+  let chunk=source.slice(item.end,next?next.index:source.length);
+  chunk=chunk.replace(/Organising Institute:[^\n]*/gi,'').replace(/Page\s+\d+\s+of\s+\d+/gi,'').trim();
+  chunk=chunk.replace(/^\s*[.)\-:]\s*/,'').trim();if(chunk.length<8)continue;
+  const optRe=/(?:^|\n)\s*\(([A-E])\)\s*/g,optMatches=[...chunk.matchAll(optRe)];
+  let questionText=chunk,options=[];
+  if(optMatches.length>=2){questionText=chunk.slice(0,optMatches[0].index).trim();for(let k=0;k<optMatches.length;k++){const start=optMatches[k].index+optMatches[k][0].length,end=k+1<optMatches.length?optMatches[k+1].index:chunk.length,value=chunk.slice(start,end).trim();if(value)options.push(`(${optMatches[k][1]}) ${value}`);}}
+  questionText=questionText.replace(/\n{3,}/g,'\n\n').trim();if(questionText.length<5)questionText=chunk.slice(0,12000);
+  const isMsq=/option\(s\)|statement\(s\)|select all that apply/i.test(chunk);
+  const type=options.length>=2?(isMsq?'MSQ':'MCQ'):'NAT';
+  out.push({number:item.number,type,text:questionText,marks:1,negative:type==='MCQ'?0.33:0,options});
+ }
+ return out;
 }
 $('extractPaper').onclick=extractUploadedFiles;
 
@@ -130,7 +141,7 @@ async function extractUploadedFiles(){
       await page.render({canvasContext:ctx,viewport}).promise;
       const worker=await Tesseract.createWorker('eng');const result=await worker.recognize(canvas);pageText=result.data.text;await worker.terminate();canvas.width=canvas.height=1;
      }
-     combined+='\n'+pageText+'\n';
+     combined+=`\n\n[PAGE ${n}]\n`+pageText+'\n';
     }
    }else if(window.Tesseract){
     status.textContent=`Scanning image ${file.name}…`;const worker=await Tesseract.createWorker('eng');const result=await worker.recognize(file);combined+='\n'+result.data.text+'\n';await worker.terminate();
@@ -138,27 +149,38 @@ async function extractUploadedFiles(){
   }
   const found=parseQuestions(combined);
   if(!found.length){status.textContent='Text was extracted, but question boundaries were unclear. You can copy the extracted text from the prompt below and add questions manually.'; $('qtext').value=combined.slice(0,12000);$('qtext').focus();return;}
-  questions.push(...found);persistQuestions();renderList();status.textContent=`Found ${found.length} possible question(s). Please inspect and correct every one, especially options, diagrams, type and marks.`;
+  questions.push(...found);persistQuestions();renderList();status.textContent=`GATE extraction: ${found.length} possible question(s) detected. Check numbering gaps and review options, diagrams, types and marks.`;
   $('questionList').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(err){status.textContent=`Extraction error: ${err.message}`;}
  finally{btn.disabled=false;}
 }
 function parseQuestions(raw){
- const normalized=raw.replace(/\r/g,'\n').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
- const lines=normalized.split('\n').map(x=>x.trim()).filter(Boolean);const starts=[];
- for(let i=0;i<lines.length;i++)if(/^(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.) :]\s*\S/i.test(lines[i]))starts.push(i);
- const out=[];
- for(let j=0;j<starts.length;j++){
-  const chunk=lines.slice(starts[j],starts[j+1]??lines.length).join('\n').trim();
-  if(chunk.length<12)continue;
-  const cleaned=chunk.replace(/^(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.) :]\s*/i,'');
-  const optionMatches=[...cleaned.matchAll(/(?:^|\n|\s)([A-D])\s*[).:]\s*/g)];
-  let text=cleaned,options=[];
-  if(optionMatches.length>=2){const first=optionMatches[0].index+(optionMatches[0][0].startsWith('\n')?1:optionMatches[0][0].startsWith(' ')?1:0);text=cleaned.slice(0,first).trim();for(let k=0;k<optionMatches.length;k++){const start=optionMatches[k].index+optionMatches[k][0].length;const end=k+1<optionMatches.length?optionMatches[k+1].index:cleaned.length;const val=cleaned.slice(start,end).trim();if(val)options.push(`${String.fromCharCode(65+k)}. ${val}`);}}
-  if(text.length<8)text=cleaned;
-  out.push({type:options.length>=2?'MCQ':'NAT',text,marks:1,negative:options.length>=2?0.33:0,options});
+ // GATE-specific parser for labels such as Q.1, Q.2; ignore range headings Q.1–Q.5.
+ const source=String(raw||'').replace(/\r/g,'\n').replace(/[\u00a0\t]+/g,' ');
+ const marker=/\bQ\s*\.\s*(\d{1,3})\b/gi, starts=[];let m;
+ while((m=marker.exec(source))!==null){
+  const tail=source.slice(marker.lastIndex,marker.lastIndex+35),head=source.slice(Math.max(0,m.index-35),m.index);
+  if(/^\s*[–—-]\s*Q\s*\.?\s*\d/i.test(tail)||/Q\s*\.?\s*\d+\s*[–—-]\s*$/i.test(head))continue;
+  const n=Number(m[1]);if(n<1||n>300)continue;
+  starts.push({index:m.index,end:marker.lastIndex,number:n});
  }
- return out.slice(0,200);
+ const unique=[];for(const item of starts){if(!unique.length||item.number!==unique[unique.length-1].number||item.index-unique[unique.length-1].index>30)unique.push(item);}
+ const out=[],seen=new Set();
+ for(let i=0;i<unique.length;i++){
+  const item=unique[i];if(seen.has(item.number))continue;seen.add(item.number);
+  const next=unique.slice(i+1).find(x=>x.number!==item.number);
+  let chunk=source.slice(item.end,next?next.index:source.length);
+  chunk=chunk.replace(/Organising Institute:[^\n]*/gi,'').replace(/Page\s+\d+\s+of\s+\d+/gi,'').trim();
+  chunk=chunk.replace(/^\s*[.)\-:]\s*/,'').trim();if(chunk.length<8)continue;
+  const optRe=/(?:^|\n)\s*\(([A-E])\)\s*/g,optMatches=[...chunk.matchAll(optRe)];
+  let questionText=chunk,options=[];
+  if(optMatches.length>=2){questionText=chunk.slice(0,optMatches[0].index).trim();for(let k=0;k<optMatches.length;k++){const start=optMatches[k].index+optMatches[k][0].length,end=k+1<optMatches.length?optMatches[k+1].index:chunk.length,value=chunk.slice(start,end).trim();if(value)options.push(`(${optMatches[k][1]}) ${value}`);}}
+  questionText=questionText.replace(/\n{3,}/g,'\n\n').trim();if(questionText.length<5)questionText=chunk.slice(0,12000);
+  const isMsq=/option\(s\)|statement\(s\)|select all that apply/i.test(chunk);
+  const type=options.length>=2?(isMsq?'MSQ':'MCQ'):'NAT';
+  out.push({number:item.number,type,text:questionText,marks:1,negative:type==='MCQ'?0.33:0,options});
+ }
+ return out;
 }
 $('extractPaper').onclick=extractUploadedFiles;
 
